@@ -108,4 +108,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   arrowPrefab: {fileID: 5364207245516699469, guid: bfb52635d14a806458d577d74871a716, type: 3}
   speed: 100
-  arrowSpacing: 75
+  arrowSpacing: 25

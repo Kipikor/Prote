@@ -12,12 +12,16 @@ public class ConnectionLine : MonoBehaviour
     public DraggableNode startNode;
     public DraggableNode endNode;
 
+    // Сюда NodeManager будет передавать родительский контейнер для ресурсов
+    public RectTransform resourceParent;
+
     // Сюда NodeManager положит ссылку на префаб бегающей иконки
     public GameObject resourceVisualPrefab;
 
     private RectTransform lineRect;
     private ConveyorAnimator animator; // Ссылка на наш новый аниматор
     private float lineWidth = 5f; // Возвращаем стандартную ширину
+    private float lastDistance = -1f; // Для отслеживания изменений длины
 
     void Awake()
     {
@@ -27,7 +31,7 @@ public class ConnectionLine : MonoBehaviour
         if (lineImage != null)
         {
             // Убираем все настройки Tiling, возвращаем к простому растягиванию
-            lineImage.type = Image.Type.Sliced; 
+            lineImage.type = Image.Type.Tiled; 
         }
     }
 
@@ -36,6 +40,14 @@ public class ConnectionLine : MonoBehaviour
         if (startPoint != null && endPoint != null)
         {
             DrawLine();
+
+            // Проверяем, изменилась ли длина линии, и если да - обновляем аниматор
+            float currentDistance = Vector2.Distance(startPoint.anchoredPosition, endPoint.anchoredPosition);
+            if (Mathf.Abs(currentDistance - lastDistance) > 0.1f)
+            {
+                lastDistance = currentDistance;
+                animator.UpdateLength();
+            }
         }
     }
 
@@ -76,6 +88,7 @@ public class ConnectionLine : MonoBehaviour
 
         // Создаем новый объект иконки из префаба
         GameObject visualObj = Instantiate(resourceVisualPrefab);
+        visualObj.transform.SetParent(resourceParent, false); // Помещаем ресурс в правильный контейнер
         ResourceVisual visual = visualObj.GetComponent<ResourceVisual>();
 
         // Уведомляем фабрику, что к ней едет ресурс, чтобы она "забронировала" место

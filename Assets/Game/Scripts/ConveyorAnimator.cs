@@ -28,17 +28,29 @@ public class ConveyorAnimator : MonoBehaviour
         endPoint = end;
         totalDistance = Vector2.Distance(start.anchoredPosition, end.anchoredPosition);
 
-        // Если префаб стрелки не назначен, ничего не делаем
-        if (arrowPrefab == null || totalDistance < arrowSpacing)
+        // Если префаб стрелки не назначен или задан нулевой интервал, выходим
+        if (arrowPrefab == null || arrowSpacing <= 0)
         {
             return;
         }
 
-        // Создаем нужное количество стрелочек, чтобы заполнить конвейер
-        int arrowCount = Mathf.FloorToInt(totalDistance / arrowSpacing);
+        // Уничтожаем старые стрелки, если они были созданы ранее
+        foreach (var oldArrow in arrows)
+        {
+            if (oldArrow != null) Destroy(oldArrow.gameObject);
+        }
+        arrows.Clear();
+
+
+        // Рассчитываем, сколько стрелок нужно, чтобы покрыть всю длину + 1 запасная для плавного цикла.
+        // Используем Ceiling (округление вверх), чтобы гарантированно покрыть всю дистанцию.
+        int arrowCount = Mathf.CeilToInt(totalDistance / arrowSpacing) + 1;
+        
         for (int i = 0; i < arrowCount; i++)
         {
-            GameObject arrowObj = Instantiate(arrowPrefab, transform);
+            // Меняем родителя: теперь стрелки создаются не ВНУТРИ линии, а РЯДОМ с ней, на той же панели.
+            // Это решает проблему с неправильными координатами при повороте.
+            GameObject arrowObj = Instantiate(arrowPrefab, transform.parent);
             RectTransform arrowRect = arrowObj.GetComponent<RectTransform>();
             arrows.Add(arrowRect);
         }
@@ -46,21 +58,66 @@ public class ConveyorAnimator : MonoBehaviour
         isInitialized = true;
     }
 
+    // Этот метод будет вызываться, когда длина конвейера меняется
+    public void UpdateLength()
+    {
+        if (!isInitialized) return;
+
+        totalDistance = Vector2.Distance(startPoint.anchoredPosition, endPoint.anchoredPosition);
+
+        // Пересчитываем необходимое количество стрелок
+        int requiredArrowCount = Mathf.CeilToInt(totalDistance / arrowSpacing) + 1;
+        
+        // Если стрелок не хватает - добавляем новые
+        while (arrows.Count < requiredArrowCount)
+        {
+            GameObject arrowObj = Instantiate(arrowPrefab, transform.parent);
+            RectTransform arrowRect = arrowObj.GetComponent<RectTransform>();
+            arrows.Add(arrowRect);
+        }
+        
+        // Лишние стрелки будут автоматически скрыты в методе Update, так что удалять их не нужно для производительности
+    }
+
     void Update()
     {
         if (!isInitialized) return;
 
-        // Двигаем каждую стрелочку
-        for (int i = 0; i < arrows.Count; i++)
+        // Представим себе бесконечную ленту со стрелками.
+        // timelinePosition - это точка на этой ленте, которая сейчас находится в начале нашего конвейера.
+        // Со временем она сдвигается вперед.
+        float timelinePosition = -Time.time * speed;
+
+        // Находим позицию первой стрелки, которая должна быть видна на экране (или чуть-чуть левее).
+        // Мы округляем timelinePosition до ближайшего значения, кратного arrowSpacing.
+        float firstArrowPos = Mathf.Floor(timelinePosition / arrowSpacing) * arrowSpacing;
+
+        // Теперь размещаем каждую из наших стрелок из пула
+        for(int i = 0; i < arrows.Count; i++)
         {
-            // Вычисляем "прогресс" для этой стрелки, учитывая ее начальный сдвиг и время
-            float initialOffset = (float)i / arrows.Count;
-            float timeBasedOffset = (Time.time * speed / totalDistance) % 1.0f;
-            float progress = (initialOffset + timeBasedOffset) % 1.0f;
+            // Позиция i-й стрелки на бесконечной ленте
+            float currentArrowTimelinePos = firstArrowPos + (i * arrowSpacing);
             
-            // Обновляем позицию и поворот
-            arrows[i].anchoredPosition = Vector2.Lerp(startPoint.anchoredPosition, endPoint.anchoredPosition, progress);
-            arrows[i].localRotation = transform.localRotation; // Поворачиваем стрелку так же, как и сам конвейер
+            // Находим позицию стрелки относительно НАЧАЛА нашего видимого конвейера
+            float posRelativeToView = currentArrowTimelinePos - timelinePosition;
+
+            // Если стрелка находится дальше, чем длина нашего конвейера, она нам не нужна
+            if (posRelativeToView > totalDistance)
+            {
+                arrows[i].gameObject.SetActive(false);
+            }
+            else
+            {
+                // Иначе - стрелка видима.
+                arrows[i].gameObject.SetActive(true);
+                
+                // Превращаем ее позицию в прогресс от 0 до 1
+                float progress = posRelativeToView / totalDistance;
+                
+                // Размещаем и поворачиваем
+                arrows[i].anchoredPosition = Vector2.Lerp(startPoint.anchoredPosition, endPoint.anchoredPosition, progress);
+                arrows[i].rotation = transform.rotation;
+            }
         }
     }
 }

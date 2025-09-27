@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.InputSystem; // Добавляем новую систему ввода
+using UnityEngine.InputSystem;
 
 public class NodeManager : MonoBehaviour
 {
@@ -9,9 +9,14 @@ public class NodeManager : MonoBehaviour
     public GameObject warehousePrefab;
     public GameObject resourceSourcePrefab;
     public GameObject connectionLinePrefab;
-    public GameObject resourceVisualPrefab; // Ссылка на префаб бегающей иконки
+    public GameObject resourceVisualPrefab;
 
-    public Transform nodeParent; // The parent transform for all nodes (e.g., a Panel)
+    [Tooltip("Перетащите сюда вашу панель, которая является игровой областью")]
+    public RectTransform gameAreaParent; 
+
+    private RectTransform lineContainer;
+    private RectTransform resourceContainer;
+    private RectTransform nodeContainer;
 
     // --- Переменные для состояния рисования линии ---
     private bool isDrawingConnection = false;
@@ -19,9 +24,50 @@ public class NodeManager : MonoBehaviour
     private DraggableNode startNodeForConnection;
 
 
+    void Awake()
+    {
+        if (gameAreaParent == null)
+        {
+            Debug.LogError("NodeManager: 'Game Area Parent' не назначен! Пожалуйста, перетащите вашу игровую панель в инспектор.", this);
+            return;
+        }
+        
+        // Убеждаемся, что на главном Canvas есть GraphicRaycaster
+        Canvas canvas = GetComponentInParent<Canvas>();
+        if (canvas != null && canvas.GetComponent<GraphicRaycaster>() == null)
+        {
+            canvas.gameObject.AddComponent<GraphicRaycaster>();
+        }
+
+        // --- Создаем контейнеры в правильном порядке для отрисовки ---
+        // 1. Контейнер для линий (будет отрисован первым, т.е. в самом низу)
+        lineContainer = CreateContainer("LineContainer");
+        
+        // 2. Контейнер для ресурсов (над линиями)
+        resourceContainer = CreateContainer("ResourceContainer");
+        
+        // 3. Контейнер для зданий (над всем остальным)
+        nodeContainer = CreateContainer("NodeContainer");
+    }
+    
+    private RectTransform CreateContainer(string name)
+    {
+        GameObject go = new GameObject(name);
+        RectTransform rt = go.AddComponent<RectTransform>();
+        rt.SetParent(gameAreaParent, false);
+        
+        // Растягиваем контейнер на всю родительскую панель
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.sizeDelta = Vector2.zero;
+        rt.anchoredPosition = Vector2.zero;
+        
+        return rt;
+    }
+
+
     void Update()
     {
-        // Используем новую систему для проверки нажатия правой кнопки мыши
         if (Mouse.current.rightButton.wasPressedThisFrame)
         {
             DraggableNode startNode = GetNodeUnderMouse();
@@ -33,7 +79,6 @@ public class NodeManager : MonoBehaviour
             }
         }
 
-        // Используем новую систему для проверки отпускания правой кнопки мыши
         if (Mouse.current.rightButton.wasReleasedThisFrame)
         {
             if (isDrawingConnection)
@@ -58,55 +103,42 @@ public class NodeManager : MonoBehaviour
 
     public void CreateNode(GameObject prefab)
     {
-        if (prefab != null && nodeParent != null)
+        if (prefab != null && nodeContainer != null)
         {
-            GameObject newNode = Instantiate(prefab, nodeParent);
-            // You can set a default position or let the user drag it from a palette
+            Instantiate(prefab, nodeContainer);
         }
     }
 
-    public void CreateFactory()
-    {
-        CreateNode(factoryPrefab);
-    }
-
-    public void CreateWarehouse()
-    {
-        CreateNode(warehousePrefab);
-    }
-
-    public void CreateResourceSource()
-    {
-        CreateNode(resourceSourcePrefab);
-    }
+    public void CreateFactory() => CreateNode(factoryPrefab);
+    public void CreateWarehouse() => CreateNode(warehousePrefab);
+    public void CreateResourceSource() => CreateNode(resourceSourcePrefab);
 
     private void StartDrawingConnection(DraggableNode start)
     {
-        GameObject lineObj = Instantiate(connectionLinePrefab, nodeParent);
+        GameObject lineObj = Instantiate(connectionLinePrefab, lineContainer);
         currentDrawingLine = lineObj.GetComponent<ConnectionLine>();
         
-        // Передаем в новую линию ссылку на префаб иконки
         currentDrawingLine.resourceVisualPrefab = this.resourceVisualPrefab;
+        currentDrawingLine.resourceParent = this.resourceContainer;
 
-        // Устанавливаем начальную точку и узел для линии
         currentDrawingLine.startPoint = start.GetComponent<RectTransform>();
         currentDrawingLine.startNode = start;
         
-        // Create a temporary endpoint that follows the mouse
         GameObject tempEndPoint = new GameObject("TempEndPoint");
-        tempEndPoint.transform.SetParent(nodeParent);
+        tempEndPoint.transform.SetParent(lineContainer);
         RectTransform tempRect = tempEndPoint.AddComponent<RectTransform>();
         currentDrawingLine.endPoint = tempRect;
+
+        currentDrawingLine.FinalizeLine();
     }
 
     private void UpdateDrawingConnection()
     {
-        Vector2 mousePos;
         RectTransformUtility.ScreenPointToLocalPointInRectangle(
-            nodeParent as RectTransform, 
-            Mouse.current.position.ReadValue(), // Используем новую систему для получения позиции мыши
+            gameAreaParent, 
+            Mouse.current.position.ReadValue(),
             null, 
-            out mousePos);
+            out Vector2 mousePos);
         currentDrawingLine.endPoint.anchoredPosition = mousePos;
     }
 
@@ -114,19 +146,16 @@ public class NodeManager : MonoBehaviour
     {
         if (currentDrawingLine != null && startNodeForConnection != null && endNode != null && startNodeForConnection != endNode)
         {
-            // Проверяем, существует ли уже соединение в этом направлении
             foreach (var connection in startNodeForConnection.outgoingConnections)
             {
                 if (connection.endNode == endNode)
                 {
-                    Debug.Log("Соединение в этом направлении уже существует. Нельзя создать дубликат.");
-                    Destroy(currentDrawingLine.gameObject); // Уничтожаем временную линию
+                    Destroy(currentDrawingLine.gameObject);
                     ResetConnectionDrawing();
-                    return; // Выходим из метода
+                    return;
                 }
             }
             
-            // Уничтожаем временную конечную точку, которая следовала за мышкой
             if(currentDrawingLine.endPoint != null)
             {
                 Destroy(currentDrawingLine.endPoint.gameObject);
@@ -135,10 +164,8 @@ public class NodeManager : MonoBehaviour
             currentDrawingLine.endPoint = endNode.GetComponent<RectTransform>();
             currentDrawingLine.endNode = endNode;
             
-            // "Фиксируем" линию и запускаем анимацию стрелок
             currentDrawingLine.FinalizeLine();
 
-            // Регистрируем соединение в обоих узлах
             startNodeForConnection.outgoingConnections.Add(currentDrawingLine);
             endNode.incomingConnections.Add(currentDrawingLine);
         }
@@ -160,10 +187,8 @@ public class NodeManager : MonoBehaviour
 
     private DraggableNode GetNodeUnderMouse()
     {
-        // This requires a GraphicRaycaster on the Canvas.
-        // It will find the top-most UI element under the mouse.
         var eventData = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current);
-        eventData.position = Mouse.current.position.ReadValue(); // Используем новую систему для получения позиции мыши
+        eventData.position = Mouse.current.position.ReadValue();
         var results = new List<UnityEngine.EventSystems.RaycastResult>();
         UnityEngine.EventSystems.EventSystem.current.RaycastAll(eventData, results);
         
@@ -185,3 +210,4 @@ public class NodeManager : MonoBehaviour
         currentDrawingLine = null;
     }
 }
+
