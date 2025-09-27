@@ -86,17 +86,14 @@ public class ConnectionLine : MonoBehaviour
             return;
         }
 
+        // --- УНИВЕРСАЛЬНОЕ УВЕДОМЛЕНИЕ О ПРИБЫТИИ ---
+        // Теперь мы просто уведомляем любого получателя, будь то фабрика или склад.
+        receiver.NotifyIncomingResource(resource);
+        
         // Создаем новый объект иконки из префаба
         GameObject visualObj = Instantiate(resourceVisualPrefab);
         visualObj.transform.SetParent(resourceParent, false); // Помещаем ресурс в правильный контейнер
         ResourceVisual visual = visualObj.GetComponent<ResourceVisual>();
-
-        // Уведомляем фабрику, что к ней едет ресурс, чтобы она "забронировала" место
-        FactoryLogic factory = endNode.GetComponent<FactoryLogic>();
-        if (factory != null)
-        {
-            factory.NotifyIncomingResource(resource);
-        }
 
         // Запускаем иконку в путешествие
         visual.Initialize(resource, startPoint, endPoint, endNode);

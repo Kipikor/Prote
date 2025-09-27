@@ -8,4 +8,7 @@ public interface IResourceReceiver
 
     // Метод, который приказывает: "Прими вот этот ресурс."
     void AddResource(ResourceType resource);
+    
+    // Метод, который уведомляет: "К тебе едет вот этот ресурс. Учти это."
+    void NotifyIncomingResource(ResourceType resource);
 }

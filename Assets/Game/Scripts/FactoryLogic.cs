@@ -27,6 +27,10 @@ public class FactoryLogic : MonoBehaviour, IResourceReceiver
     private float productionTimer;
     private DraggableNode node;
     private Dictionary<ResourceType, int> requiredResources = new Dictionary<ResourceType, int>();
+    
+    // Словарь для отслеживания кулдаунов на запросы
+    private Dictionary<ResourceType, float> requestCooldowns = new Dictionary<ResourceType, float>();
+    private const float REQUEST_COOLDOWN = 1.0f; // 1 секунда
 
     void Awake() { node = GetComponent<DraggableNode>(); }
     void Start() { CacheRequiredResources(); }
@@ -88,30 +92,54 @@ public class FactoryLogic : MonoBehaviour, IResourceReceiver
         // Переходим в состояние запроса
         currentState = FactoryState.RequestingResources;
 
-        // Проверяем все входящие соединения
-        foreach (var connection in node.incomingConnections)
+        // Для каждого необходимого ресурса
+        foreach (var required in requiredResources)
         {
-            // Ищем на том конце "поставщика"
-            IResourceProvider provider = connection.startNode?.GetComponent<IResourceProvider>();
-            if (provider != null)
-            {
-                // Проверяем каждый ресурс, который нам нужен для рецепта
-                foreach (var required in requiredResources)
-                {
-                    var resourceType = required.Key;
-                    var requiredAmount = required.Value;
+            var resourceType = required.Key;
+            var requiredAmount = required.Value;
 
-                    // Сколько у нас уже есть этого ресурса (на складе + в пути)
-                    int currentAmount = inputStorage.ContainsKey(resourceType) ? inputStorage[resourceType] : 0;
-                    int incomingAmount = incomingResources.ContainsKey(resourceType) ? incomingResources[resourceType] : 0;
-                    
-                    // Если не хватает, делаем запрос
-                    if (currentAmount + incomingAmount < requiredAmount)
+            // Сколько у нас уже есть этого ресурса (на складе + в пути)
+            int currentAmount = inputStorage.ContainsKey(resourceType) ? inputStorage[resourceType] : 0;
+            int incomingAmount = incomingResources.ContainsKey(resourceType) ? incomingResources[resourceType] : 0;
+            
+            // Если ресурса не хватает
+            if (currentAmount + incomingAmount < requiredAmount)
+            {
+                // Проверяем кулдаун, прежде чем отправлять новый запрос
+                if (requestCooldowns.ContainsKey(resourceType) && Time.time < requestCooldowns[resourceType])
+                {
+                    continue; // Пропускаем, если еще не прошло время кулдауна для этого ресурса
+                }
+
+                bool providerFound = false;
+                // Ищем поставщиков среди входящих соединений
+                foreach (var inConnection in node.incomingConnections)
+                {
+                    var provider = inConnection.startNode.GetComponent<IResourceProvider>();
+                    if (provider != null)
                     {
-                        Debug.Log($"<color=yellow>Фабрика запрашивает {resourceType.resourceName} у поставщика.</color>");
-                        provider.TryRequestResource(resourceType);
+                        Debug.Log($"<color=yellow>Фабрика {gameObject.name} запрашивает {resourceType.resourceName} у поставщика {inConnection.startNode.name}.</color>");
+                        
+                        // Создаем новый HashSet для отслеживания пути запроса
+                        var visitedNodes = new HashSet<DraggableNode> { this.node };
+                        
+                        if (provider.TryRequestResource(resourceType, this.node, visitedNodes))
+                        {
+                            providerFound = true;
+                            // Больше не устанавливаем кулдаун здесь
+                            break; // Переходим к следующему типу ресурса, как только нашли поставщика для текущего
+                        }
                     }
                 }
+
+                if (!providerFound)
+                {
+                    Debug.Log($"<color=red>Фабрика {gameObject.name}: Ни один поставщик не может предоставить {resourceType.resourceName}.</color>");
+                }
+
+                // Устанавливаем кулдаун в любом случае (и при успехе, и при провале), 
+                // чтобы не спамить запросами или сообщениями об ошибке каждый кадр.
+                requestCooldowns[resourceType] = Time.time + REQUEST_COOLDOWN;
             }
         }
     }

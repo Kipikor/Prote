@@ -18,6 +18,12 @@ public class SourceLogic : MonoBehaviour
     private int currentStock; // Теперь это целое число, а не float
     private float transferTimer;
     private DraggableNode node;
+    private float lastTransferTime;
+    private int maxStorage = 10;
+    private int currentStorage = 10;
+    
+    // --- НОВОЕ ПОЛЕ для "карусели" ---
+    private int nextConnectionIndex = 0;
 
     private void Awake()
     {
@@ -45,24 +51,35 @@ public class SourceLogic : MonoBehaviour
 
     private void TryTransferResource()
     {
-        // Ищем, куда можно отправить ресурс
-        foreach (var connection in node.outgoingConnections)
+        if (currentStorage > 0 && node.outgoingConnections.Count > 0)
         {
-            if (connection.endNode != null)
+            // --- НОВАЯ ЛОГИКА РАСПРЕДЕЛЕНИЯ ---
+
+            // Начинаем поиск не с начала списка, а с того места, где остановились в прошлый раз.
+            // Мы пройдем по всему списку один раз, чтобы найти работающее соединение.
+            for (int i = 0; i < node.outgoingConnections.Count; i++)
             {
-                IResourceReceiver receiver = connection.endNode.GetComponent<IResourceReceiver>();
-                // Если нашли получателя, и он ГОТОВ принять наш ресурс
+                // Вычисляем "реальный" индекс с учетом сдвига
+                int connectionIndex = (nextConnectionIndex + i) % node.outgoingConnections.Count;
+                var connection = node.outgoingConnections[connectionIndex];
+                
+                IResourceReceiver receiver = connection.endNode?.GetComponent<IResourceReceiver>();
+
                 if (receiver != null && receiver.CanAcceptResource(resourceToProduce))
                 {
-                    // Тратим ресурс из запаса и отправляем его
-                    currentStock--;
+                    currentStorage--;
                     connection.StartResourceTransfer(resourceToProduce);
-                    Debug.Log($"Источник отправил 1 {resourceToProduce.resourceName}. Осталось в запасе: {currentStock}/{initialStock}");
-
-                    // Отправляем только один ресурс за один раз и выходим
-                    return;
+                    Debug.Log($"Источник отправил 1 {resourceToProduce.resourceName}. Осталось в запасе: {currentStorage}/{maxStorage}");
+                    
+                    // Запоминаем, что в следующий раз нужно будет начать со следующего конвейера.
+                    nextConnectionIndex = (connectionIndex + 1) % node.outgoingConnections.Count;
+                    
+                    return; // Ресурс отправлен, выходим из функции
                 }
             }
+
+            // Если мы прошли весь цикл и не нашли, кому отправить,
+            // значит все приемники заняты. Просто ждем следующей попытки.
         }
     }
 }

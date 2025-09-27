@@ -144,6 +144,14 @@ public class NodeManager : MonoBehaviour
 
     private void FinishDrawingConnection(DraggableNode endNode)
     {
+        // --- НОВАЯ ПРОВЕРКА: Нельзя заканчивать линию на источнике ---
+        if (endNode != null && endNode.GetComponent<SourceLogic>() != null)
+        {
+            Debug.Log("Нельзя прокладывать конвейер К источнику ресурсов.");
+            CancelDrawingConnection(); // Отменяем создание линии
+            return;
+        }
+        
         if (currentDrawingLine != null && startNodeForConnection != null && endNode != null && startNodeForConnection != endNode)
         {
             foreach (var connection in startNodeForConnection.outgoingConnections)
