@@ -5,7 +5,7 @@ using UnityEngine;
 public class FactoryLogic : MonoBehaviour, IResourceReceiver
 {
     // "Состояния" фабрики: свободна, работает, или выход заблокирован
-    private enum FactoryState { Idle, Producing, Blocked }
+    private enum FactoryState { Idle, Producing, Blocked, RequestingResources }
     private FactoryState currentState = FactoryState.Idle;
 
     [Header("Настройки Рецепта")]
@@ -48,7 +48,29 @@ public class FactoryLogic : MonoBehaviour, IResourceReceiver
         switch (currentState)
         {
             case FactoryState.Idle:
-                if (CanProduce()) StartProduction();
+                if (CanProduce())
+                {
+                    StartProduction();
+                }
+                else
+                {
+                    // Если производить не можем, пытаемся заказать ресурсы
+                    RequestNeededResources();
+                }
+                break;
+            case FactoryState.RequestingResources:
+                // В этом состоянии мы просто ждем, пока ресурсы прибудут.
+                // Как только прибудет достаточно, CanProduce() вернет true, и мы перейдем в Idle, а оттуда в Producing.
+                // Можно добавить таймер, чтобы запросы отправлялись не каждый кадр, а раз в секунду, например.
+                // Для простоты пока оставим так. Если CanProduce все еще false, снова делаем запрос.
+                if (CanProduce())
+                {
+                    currentState = FactoryState.Idle;
+                }
+                else
+                {
+                    RequestNeededResources();
+                }
                 break;
             case FactoryState.Producing:
                 productionTimer += Time.deltaTime;
@@ -59,6 +81,41 @@ public class FactoryLogic : MonoBehaviour, IResourceReceiver
                 break;
         }
     }
+
+    // --- НОВАЯ ЛОГИКА для запроса ресурсов ---
+    private void RequestNeededResources()
+    {
+        // Переходим в состояние запроса
+        currentState = FactoryState.RequestingResources;
+
+        // Проверяем все входящие соединения
+        foreach (var connection in node.incomingConnections)
+        {
+            // Ищем на том конце "поставщика"
+            IResourceProvider provider = connection.startNode?.GetComponent<IResourceProvider>();
+            if (provider != null)
+            {
+                // Проверяем каждый ресурс, который нам нужен для рецепта
+                foreach (var required in requiredResources)
+                {
+                    var resourceType = required.Key;
+                    var requiredAmount = required.Value;
+
+                    // Сколько у нас уже есть этого ресурса (на складе + в пути)
+                    int currentAmount = inputStorage.ContainsKey(resourceType) ? inputStorage[resourceType] : 0;
+                    int incomingAmount = incomingResources.ContainsKey(resourceType) ? incomingResources[resourceType] : 0;
+                    
+                    // Если не хватает, делаем запрос
+                    if (currentAmount + incomingAmount < requiredAmount)
+                    {
+                        Debug.Log($"<color=yellow>Фабрика запрашивает {resourceType.resourceName} у поставщика.</color>");
+                        provider.TryRequestResource(resourceType);
+                    }
+                }
+            }
+        }
+    }
+
 
     private void StartProduction()
     {
@@ -105,9 +162,8 @@ public class FactoryLogic : MonoBehaviour, IResourceReceiver
 
     public bool CanAcceptResource(ResourceType resource)
     {
-        // САМОЕ ГЛАВНОЕ ПРАВИЛО: фабрика принимает ресурсы, только если она "Свободна" (Idle).
-        // Если она работает или заблокирована, она немедленно отказывает.
-        if (currentState != FactoryState.Idle)
+        // Фабрика может принимать ресурсы, если она свободна или как раз находится в процессе запроса
+        if (currentState != FactoryState.Idle && currentState != FactoryState.RequestingResources)
         {
             return false;
         }
