@@ -150,6 +150,7 @@ public class NodeManager : MonoBehaviour
             {
                 if (connection.endNode == endNode)
                 {
+                    currentDrawingLine.CleanUp(); // Уничтожаем временные объекты
                     Destroy(currentDrawingLine.gameObject);
                     ResetConnectionDrawing();
                     return;
@@ -171,6 +172,7 @@ public class NodeManager : MonoBehaviour
         }
         else if (currentDrawingLine != null)
         {
+            currentDrawingLine.CleanUp(); // Уничтожаем временные объекты
             Destroy(currentDrawingLine.gameObject);
         }
         ResetConnectionDrawing();
@@ -180,6 +182,7 @@ public class NodeManager : MonoBehaviour
     {
         if (currentDrawingLine != null)
         {
+            currentDrawingLine.CleanUp(); // Уничтожаем временные объекты
             Destroy(currentDrawingLine.gameObject);
         }
         ResetConnectionDrawing();

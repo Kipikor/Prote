@@ -108,6 +108,12 @@ public class ConnectionLine : MonoBehaviour
         animator.Initialize(startPoint, endPoint);
     }
 
+    // Новый метод для подчистки всех связанных объектов (например, стрелок)
+    public void CleanUp()
+    {
+        animator.ClearArrows();
+    }
+
     // Мгновенная доставка, если визуализация не настроена
     private void DeliverResourceDirectly(ResourceType resource)
     {

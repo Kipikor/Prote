@@ -58,6 +58,19 @@ public class ConveyorAnimator : MonoBehaviour
         isInitialized = true;
     }
 
+    // Новый метод для уничтожения всех стрелок
+    public void ClearArrows()
+    {
+        foreach (var arrow in arrows)
+        {
+            if (arrow != null)
+            {
+                Destroy(arrow.gameObject);
+            }
+        }
+        arrows.Clear();
+    }
+
     // Этот метод будет вызываться, когда длина конвейера меняется
     public void UpdateLength()
     {
